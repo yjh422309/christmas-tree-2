@@ -2086,7 +2086,11 @@
 <style>@keyframes kxyBreathe{0%,100%{opacity:.92;transform:scale(1)}50%{opacity:1;transform:scale(1.03)}}</style>
 <script>
 (function(){
-  var PASS = '190710', unlocked = false, KEY = 'kxy-tree-photos-v1';
+  var PASS = '190710', unlocked = false;
+  var SB_URL = 'https://rjjeptatfdnnddprkfdx.supabase.co';
+  var SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJqamVwdGF0ZmRubmRkcHJrZmR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczMjE2NTYsImV4cCI6MjExMjg5NzY1Nn0.oV9tPe3ab-7cet3QROK5Wv0emRZKR0K3SsPeLPPHp-4';
+  var BUCKET = 'tree-photos', FOLDER = 'kxy';
+  function headers(extra){ var h = { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + SB_KEY }; if (extra) for (var k in extra) h[k] = extra[k]; return h; }
   function ask(){
     if (unlocked) return true;
     var v = window.prompt('请输入密码');
@@ -2094,8 +2098,6 @@
     if (v !== null) alert('密码不对');
     return false;
   }
-  function load(){ try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch(e){ return []; } }
-  function save(list){ try { localStorage.setItem(KEY, JSON.stringify(list)); } catch(e){} }
   // password guard on upload
   document.addEventListener('click', function(e){
     var el = e.target, depth = 0;
@@ -2108,80 +2110,101 @@
       el = el.parentElement; depth++;
     }
   }, true);
-  // persist uploads locally (cloud wiring pending)
-  function shrink(file, cb){
+  function shrinkToBlob(file, cb){
     var img = new Image(), url = URL.createObjectURL(file);
     img.onload = function(){
-      var max = 800, w = img.width, h = img.height;
+      var max = 900, w = img.width, h = img.height;
       if (w > max || h > max) { var r = Math.min(max/w, max/h); w = Math.round(w*r); h = Math.round(h*r); }
       var c = document.createElement('canvas'); c.width = w; c.height = h;
       c.getContext('2d').drawImage(img, 0, 0, w, h);
       URL.revokeObjectURL(url);
-      cb(c.toDataURL('image/jpeg', 0.82));
+      c.toBlob(function(b){ cb(b); }, 'image/jpeg', 0.82);
     };
     img.onerror = function(){ URL.revokeObjectURL(url); };
     img.src = url;
   }
+  // upload to cloud
   document.addEventListener('change', function(e){
     var input = e.target;
     if (!input || input.tagName !== 'INPUT' || input.type !== 'file' || !input.files || !input.files.length) return;
     if (input.dataset.kxyRestoring) return;
-    Array.prototype.slice.call(input.files).filter(function(f){ return /^image\//.test(f.type); }).forEach(function(f){
-      shrink(f, function(dataUrl){
-        var list = load(); list.push(dataUrl);
-        while (list.length > 12) list.shift();
-        save(list);
+    Array.prototype.slice.call(input.files).filter(function(f){ return /^image\//.test(f.type); }).forEach(function(f, idx){
+      shrinkToBlob(f, function(blob){
+        if (!blob) return;
+        var name = FOLDER + '/' + Date.now() + '-' + idx + '.jpg';
+        fetch(SB_URL + '/storage/v1/object/' + BUCKET + '/' + name, {
+          method: 'POST', headers: headers({ 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }), body: blob
+        }).then(function(r){ if (!r.ok) alert('照片上传云端失败，刷新后可能看不到'); })
+          .catch(function(){ alert('照片上传云端失败，检查网络'); });
       });
     });
   }, true);
-  function hang(list){
-    if (!list.length) return;
-    var input = document.querySelector('input[type=file]');
-    if (!input) { setTimeout(function(){ hang(list); }, 800); return; }
-    try {
-      var dt = new DataTransfer();
-      list.forEach(function(dataUrl, i){
-        var bin = atob(dataUrl.split(',')[1]), arr = new Uint8Array(bin.length);
-        for (var j = 0; j < bin.length; j++) arr[j] = bin.charCodeAt(j);
-        dt.items.add(new File([arr], 'photo' + i + '.jpg', { type: 'image/jpeg' }));
-      });
-      input.dataset.kxyRestoring = '1';
-      input.files = dt.files;
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-      setTimeout(function(){ delete input.dataset.kxyRestoring; }, 500);
-    } catch(e){}
+  function listCloud(){
+    return fetch(SB_URL + '/storage/v1/object/list/' + BUCKET, {
+      method: 'POST', headers: headers({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ prefix: FOLDER, limit: 100, sortBy: { column: 'created_at', order: 'asc' } })
+    }).then(function(r){ return r.json(); })
+      .then(function(rows){ return (rows || []).filter(function(x){ return x.name && /\.jpg$/i.test(x.name); }); });
   }
-  if (document.readyState === 'complete') setTimeout(function(){ hang(load()); }, 1200);
-  else window.addEventListener('load', function(){ setTimeout(function(){ hang(load()); }, 1200); });
-  // photo manager (delete), password-guarded
+  function publicUrl(name){ return SB_URL + '/storage/v1/object/public/' + BUCKET + '/' + FOLDER + '/' + name; }
+  function hangCloud(){
+    listCloud().then(function(rows){
+      var names = rows.slice(-12).map(function(x){ return x.name; });
+      if (!names.length) return;
+      return Promise.all(names.map(function(name){
+        return fetch(publicUrl(name)).then(function(r){ return r.blob(); })
+          .then(function(b){ return new File([b], name, { type: 'image/jpeg' }); })
+          .catch(function(){ return null; });
+      })).then(function(files){
+        files = files.filter(Boolean);
+        if (!files.length) return;
+        var tries = 0;
+        (function attempt(){
+          var input = document.querySelector('input[type=file]');
+          if (!input) { if (++tries < 15) setTimeout(attempt, 800); return; }
+          try {
+            var dt = new DataTransfer();
+            files.forEach(function(f){ dt.items.add(f); });
+            input.dataset.kxyRestoring = '1';
+            input.files = dt.files;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+            setTimeout(function(){ delete input.dataset.kxyRestoring; }, 500);
+          } catch(e){}
+        })();
+      });
+    }).catch(function(){});
+  }
+  if (document.readyState === 'complete') setTimeout(hangCloud, 1200);
+  else window.addEventListener('load', function(){ setTimeout(hangCloud, 1200); });
+  // photo manager (cloud delete), password-guarded
   var btn = document.createElement('button');
   btn.textContent = '管理照片';
   btn.style.cssText = 'position:fixed;right:12px;bottom:86px;z-index:60;padding:8px 14px;border-radius:999px;border:1px solid rgba(255,220,160,.55);background:rgba(20,24,40,.72);color:#ffe9c4;font-size:13px;';
   document.body.appendChild(btn);
   btn.addEventListener('click', function(){
     if (!ask()) return;
-    var list = load();
-    var old = document.getElementById('kxy-panel'); if (old) old.remove();
-    var panel = document.createElement('div');
-    panel.id = 'kxy-panel';
-    panel.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(8,10,20,.88);overflow:auto;padding:20px 16px 40px;color:#fff;';
-    var html = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;"><span style="font-size:17px;">已挂的照片（' + list.length + ' 张）</span><button id="kxy-close" style="padding:6px 14px;border-radius:999px;border:1px solid #888;background:transparent;color:#fff;">关闭</button></div>';
-    if (!list.length) html += '<p style="color:#ccc;">还没有上传过照片。点页面下方「上传」添加。</p>';
-    list.forEach(function(src, i){
-      html += '<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;background:rgba(255,255,255,.06);padding:10px;border-radius:12px;"><img src="' + src + '" style="width:64px;height:64px;object-fit:cover;border-radius:8px;"><span style="flex:1;">照片 ' + (i+1) + '</span><button data-del="' + i + '" style="padding:8px 16px;border-radius:999px;border:none;background:#c0392b;color:#fff;">取下</button></div>';
-    });
-    if (list.length) html += '<button id="kxy-clear" style="width:100%;padding:12px;border-radius:12px;border:1px solid #c0392b;background:transparent;color:#ff9d94;margin-top:6px;">全部取下</button>';
-    panel.innerHTML = html;
-    document.body.appendChild(panel);
-    panel.querySelector('#kxy-close').addEventListener('click', function(){ panel.remove(); });
-    panel.querySelectorAll('[data-del]').forEach(function(b){
-      b.addEventListener('click', function(){
-        var l = load(); l.splice(parseInt(b.getAttribute('data-del'), 10), 1); save(l);
-        location.reload();
+    listCloud().then(function(rows){
+      var old = document.getElementById('kxy-panel'); if (old) old.remove();
+      var panel = document.createElement('div');
+      panel.id = 'kxy-panel';
+      panel.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(8,10,20,.88);overflow:auto;padding:20px 16px 40px;color:#fff;';
+      var html = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;"><span style="font-size:17px;">云端照片（' + rows.length + ' 张）</span><button id="kxy-close" style="padding:6px 14px;border-radius:999px;border:1px solid #888;background:transparent;color:#fff;">关闭</button></div>';
+      if (!rows.length) html += '<p style="color:#ccc;">还没有照片。点页面下方「上传」添加。</p>';
+      rows.forEach(function(x, i){
+        html += '<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;background:rgba(255,255,255,.06);padding:10px;border-radius:12px;"><img src="' + publicUrl(x.name) + '" style="width:64px;height:64px;object-fit:cover;border-radius:8px;"><span style="flex:1;">照片 ' + (i+1) + '</span><button data-del="' + x.name + '" style="padding:8px 16px;border-radius:999px;border:none;background:#c0392b;color:#fff;">取下</button></div>';
       });
-    });
-    var clear = panel.querySelector('#kxy-clear');
-    if (clear) clear.addEventListener('click', function(){ save([]); location.reload(); });
+      panel.innerHTML = html;
+      document.body.appendChild(panel);
+      panel.querySelector('#kxy-close').addEventListener('click', function(){ panel.remove(); });
+      panel.querySelectorAll('[data-del]').forEach(function(b){
+        b.addEventListener('click', function(){
+          fetch(SB_URL + '/storage/v1/object/' + BUCKET + '/' + FOLDER + '/' + b.getAttribute('data-del'), {
+            method: 'DELETE', headers: headers()
+          }).then(function(){ location.reload(); })
+            .catch(function(){ alert('删除失败，检查网络'); });
+        });
+      });
+    }).catch(function(){ alert('读取云端照片失败，检查网络'); });
   });
 })();
 </script>
