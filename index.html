@@ -2209,68 +2209,47 @@
 })();
 </script>
 
+
+<style>
+  .dock { transition: transform .45s ease, opacity .45s ease; }
+  body.kxy-hide-dock .dock {
+    animation: none !important;
+    transform: translateY(150%) !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+</style>
 <script>
 (function(){
-  var bar = null, timer = null, shown = false;
-  function findBar(){
-    var btns = document.querySelectorAll('button');
-    for (var i = 0; i < btns.length; i++) {
-      var t = (btns[i].textContent || '').trim();
-      if (t.indexOf('散开') !== -1 || t.indexOf('手势') !== -1) {
-        var el = btns[i];
-        while (el && el !== document.body) {
-          var cs = getComputedStyle(el);
-          if (cs.position === 'fixed' || cs.position === 'absolute') return el;
-          el = el.parentElement;
-        }
-        return btns[i].parentElement;
-      }
-    }
-    return null;
-  }
-  function apply(){
-    if (!bar) bar = findBar();
-    if (!bar) { setTimeout(apply, 800); return; }
-    bar.style.transition = 'transform .45s ease, opacity .45s ease';
-    if (shown) {
-      bar.style.transform = 'translateY(0)';
-      bar.style.opacity = '1';
-      bar.style.pointerEvents = 'auto';
-    } else {
-      bar.style.transform = 'translateY(140%)';
-      bar.style.opacity = '0';
-      bar.style.pointerEvents = 'none';
-    }
-  }
+  document.body.classList.add('kxy-hide-dock');
+  var timer = null;
   function show(){
-    shown = true; apply();
+    document.body.classList.remove('kxy-hide-dock');
     clearTimeout(timer);
-    timer = setTimeout(function(){ shown = false; apply(); }, 2000);
+    timer = setTimeout(function(){ document.body.classList.add('kxy-hide-dock'); }, 2000);
   }
-  function toggle(){ shown ? (shown = false, clearTimeout(timer), apply()) : show(); }
+  function toggle(){
+    if (document.body.classList.contains('kxy-hide-dock')) show();
+    else { clearTimeout(timer); document.body.classList.add('kxy-hide-dock'); }
+  }
   var lastTap = 0;
-  document.addEventListener('touchend', function(e){
+  document.addEventListener('touchend', function(){
     var now = Date.now();
     if (now - lastTap < 350) toggle();
     lastTap = now;
   }, { passive: true });
   document.addEventListener('dblclick', toggle);
-  // swipe up from bottom edge shows bar
   var startY = null;
-  document.addEventListener('touchstart', function(e){
-    startY = e.touches[0].clientY;
-  }, { passive: true });
+  document.addEventListener('touchstart', function(e){ startY = e.touches[0].clientY; }, { passive: true });
   document.addEventListener('touchmove', function(e){
     if (startY !== null && startY > window.innerHeight - 60 && startY - e.touches[0].clientY > 40) {
       show(); startY = null;
     }
   }, { passive: true });
-  // keep bar visible while interacting with it
   document.addEventListener('click', function(e){
-    if (bar && bar.contains(e.target)) show();
+    var dock = document.querySelector('.dock');
+    if (dock && dock.contains(e.target)) show();
   }, true);
-  apply();
-  setTimeout(apply, 1500);
 })();
 </script>
 </body>
