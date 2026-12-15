@@ -2179,7 +2179,7 @@
   // photo manager (cloud delete), password-guarded
   var btn = document.createElement('button');
   btn.textContent = '管理照片';
-  btn.style.cssText = 'position:fixed;right:12px;bottom:86px;z-index:60;padding:8px 14px;border-radius:999px;border:1px solid rgba(255,220,160,.55);background:rgba(20,24,40,.72);color:#ffe9c4;font-size:13px;';
+  btn.style.cssText = 'position:fixed;right:10px;top:10px;z-index:60;padding:5px 10px;border-radius:999px;border:1px solid rgba(255,220,160,.35);background:rgba(20,24,40,.45);color:rgba(255,233,196,.75);font-size:11px;opacity:.65;';
   document.body.appendChild(btn);
   btn.addEventListener('click', function(){
     if (!ask()) return;
@@ -2206,6 +2206,71 @@
       });
     }).catch(function(){ alert('读取云端照片失败，检查网络'); });
   });
+})();
+</script>
+
+<script>
+(function(){
+  var bar = null, timer = null, shown = false;
+  function findBar(){
+    var btns = document.querySelectorAll('button');
+    for (var i = 0; i < btns.length; i++) {
+      var t = (btns[i].textContent || '').trim();
+      if (t.indexOf('散开') !== -1 || t.indexOf('手势') !== -1) {
+        var el = btns[i];
+        while (el && el !== document.body) {
+          var cs = getComputedStyle(el);
+          if (cs.position === 'fixed' || cs.position === 'absolute') return el;
+          el = el.parentElement;
+        }
+        return btns[i].parentElement;
+      }
+    }
+    return null;
+  }
+  function apply(){
+    if (!bar) bar = findBar();
+    if (!bar) { setTimeout(apply, 800); return; }
+    bar.style.transition = 'transform .45s ease, opacity .45s ease';
+    if (shown) {
+      bar.style.transform = 'translateY(0)';
+      bar.style.opacity = '1';
+      bar.style.pointerEvents = 'auto';
+    } else {
+      bar.style.transform = 'translateY(140%)';
+      bar.style.opacity = '0';
+      bar.style.pointerEvents = 'none';
+    }
+  }
+  function show(){
+    shown = true; apply();
+    clearTimeout(timer);
+    timer = setTimeout(function(){ shown = false; apply(); }, 5000);
+  }
+  function toggle(){ shown ? (shown = false, clearTimeout(timer), apply()) : show(); }
+  var lastTap = 0;
+  document.addEventListener('touchend', function(e){
+    var now = Date.now();
+    if (now - lastTap < 350) toggle();
+    lastTap = now;
+  }, { passive: true });
+  document.addEventListener('dblclick', toggle);
+  // swipe up from bottom edge shows bar
+  var startY = null;
+  document.addEventListener('touchstart', function(e){
+    startY = e.touches[0].clientY;
+  }, { passive: true });
+  document.addEventListener('touchmove', function(e){
+    if (startY !== null && startY > window.innerHeight - 60 && startY - e.touches[0].clientY > 40) {
+      show(); startY = null;
+    }
+  }, { passive: true });
+  // keep bar visible while interacting with it
+  document.addEventListener('click', function(e){
+    if (bar && bar.contains(e.target)) show();
+  }, true);
+  apply();
+  setTimeout(apply, 1500);
 })();
 </script>
 </body>
