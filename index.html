@@ -2211,6 +2211,9 @@
 
 
 <style>
+  /* leave room top-right for the 管理照片 pill so it never covers the countdown */
+  .topbar { padding-right: 86px; }
+  @media (min-width: 900px) { .topbar { padding-right: 140px; } }
   .dock { transition: transform .45s ease, opacity .45s ease; }
   body.kxy-hide-dock .dock {
     animation: none !important;
@@ -2233,12 +2236,16 @@
     else { clearTimeout(timer); document.body.classList.add('kxy-hide-dock'); }
   }
   var lastTap = 0;
-  document.addEventListener('touchend', function(){
+  function onControl(e){
+    return e.target && e.target.closest && e.target.closest('.dock, #kxy-panel, button, input');
+  }
+  document.addEventListener('touchend', function(e){
+    if (onControl(e)) { lastTap = 0; return; }
     var now = Date.now();
-    if (now - lastTap < 350) toggle();
-    lastTap = now;
+    if (now - lastTap < 350) { toggle(); lastTap = 0; }
+    else lastTap = now;
   }, { passive: true });
-  document.addEventListener('dblclick', toggle);
+  document.addEventListener('dblclick', function(e){ if (!onControl(e)) toggle(); });
   var startY = null;
   document.addEventListener('touchstart', function(e){ startY = e.touches[0].clientY; }, { passive: true });
   document.addEventListener('touchmove', function(e){
