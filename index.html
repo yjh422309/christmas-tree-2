@@ -2245,7 +2245,7 @@
   function show(){
     shown = true; apply();
     clearTimeout(timer);
-    timer = setTimeout(function(){ shown = false; apply(); }, 5000);
+    timer = setTimeout(function(){ shown = false; apply(); }, 2000);
   }
   function toggle(){ shown ? (shown = false, clearTimeout(timer), apply()) : show(); }
   var lastTap = 0;
